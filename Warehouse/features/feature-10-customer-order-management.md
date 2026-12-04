@@ -2,15 +2,17 @@
 
 ## Header
 
+**Customer master:** [Feature 20](feature-20-customer-management.md).
+
 **Feature ID:** 10  
 **Branch pattern:** feature/10-customer-order-management  
-**Assignment branch:** design-draft\
-**Status:** Draft  
+**Assignment branch:** design-final  
+**Status:** Final design  
 **Created:** 2026-10-09  
 **Input:** Record store orders, reserve available stock, and track the order through fulfillment.  
-**Depends on:** [Feature 1 - Worker Accounts and Access](feature-1-worker-accounts-and-access.md), [Feature 3 - Item Catalog Management](feature-3-item-catalog-management.md), [Feature 4 - Supplier and Customer Management](feature-4-supplier-and-customer-management.md), [Feature 5 - Inventory Control](feature-5-inventory-control.md)  
+**Depends on:** [Feature 1 - Worker Accounts and Access](feature-1-worker-accounts-and-access.md), [Feature 3 - Item Catalog Management](feature-3-item-catalog-management.md), [Feature 4 - Supplier Management](feature-4-supplier-management.md), [Feature 5 - Inventory Control](feature-5-inventory-control.md)  
 **Sources:** Customer_Order.docx: customer number, PO number, SKU, description, quantity, price, totals, authorization, date; interview: fax orders and stock shortages.  
-**Draft questions:** Confirm backorder policy and customer quantity units. Draft behavior reserves available units and leaves unfilled quantities visible for review rather than promising stock that is not available.
+**Design basis:** Original requirements are retained except for the explicit final rules and linked feedback changes below.
 
 ## User Stories
 
@@ -63,6 +65,8 @@
 - **FR-009**: Picked quantities MUST return from packing to a recorded usable location before cancellation releases them; shipped quantities require a separate return policy.
 - **FR-010**: States MUST distinguish draft, confirmed, partly fulfilled, fulfilled, and cancelled; completion MUST require all lines to be supplied or explicitly cancelled.
 
+- **FR-011:** Store discount MUST be applied to the current selling unit price, rounded to two decimals, then saved with baseUnitPrice and discountPercent on each order line. Existing confirmed orders MUST retain their price snapshot when the customer discount changes.
+
 ## Assumptions
 
 - An order may be partly reserved. Order lines keep the price used for that order.
@@ -105,7 +109,8 @@
 | itemId | INTEGER FK | References items.id |
 | sku, description | STRING | Saved snapshots |
 | requestedUnits, cancelledUnits | INTEGER | Requested positive units; cancelled nonnegative units |
-| unitPrice | DECIMAL(12,2) | Saved selling price |
+| baseUnitPrice, unitPrice | DECIMAL(12,2) | Saved base and discounted prices |
+| discountPercent | DECIMAL(5,2) | Snapshot from Feature 20 |
 
 ### stockReservations
 
@@ -116,6 +121,8 @@
 | warehouseId | INTEGER FK | References warehouses.id |
 | remainingUnits | INTEGER | Reserved unshipped units; nonnegative |
 | createdAt | DATETIME | Required |
+
+customerOrders also has `warehouseId INTEGER FK` to warehouses.id. Warehouse scope is checked before order lookup or modification.
 
 ## Gherkin AC
 
@@ -152,20 +159,35 @@
 * **When** an authorized clerk cancels those units
 * **Then** the reservation is released, the cancellation is saved, and physical stock stays unchanged
 
+### Scenario: Apply store discount
+* **Given** unit price is 2.00 and the store discount is 10 percent
+* **When** the clerk saves 3 units
+* **Then** unitPrice is 1.80 and line total is 5.40
+
+### Scenario: Enforce Feature 10 role and record scope
+* **Given** each allowed and forbidden role from this feature's API table and two records in different warehouse/customer/assignment scopes
+* **When** each role opens the screen, invokes every listed action, and calls every listed API directly
+* **Then** permitted in-scope operations follow their success response, forbidden operations return 403, missing sign-in returns 401, and allowed roles requesting another scope receive 404 without a write
+* **And** the UI hides forbidden links and disables forbidden actions, and never shows fields outside the permitted response scope
+
 ## Data Ownership & Isolation
 
 Order management owns orders, lines and reservations. Staff manage orders. The online feature submits through the same order service. Picking and shipping update fulfillment through it. The API checks scope before returning or changing records.
 
 ## API Requirements
 
-| Method | Endpoint | Auth | Input or action | Success |
-|--------|----------|------|-----------------|---------|
-| `GET` | `/api/customer-orders` | Yes | customerId status filters | 200 · orders |
-| `GET` | `/api/customer-orders/{id}` | Yes | view quantities and totals | 200 · order |
-| `POST` | `/api/customer-orders` | Yes | customerId customerPoNumber lines | 201 · draft |
-| `PATCH` | `/api/customer-orders/{id}` | Yes | changed draft fields | 200 · draft |
-| `POST` | `/api/customer-orders/{id}/confirm` | Yes | check and reserve stock | 200 · order |
-| `POST` | `/api/customer-orders/{id}/cancel` | Yes | line IDs and units | 200 · order |
+All listed roles require an active account. Manager access is across warehouses; all other staff roles are limited to workers.warehouseId. Purchasing clerk and dispatcher use the office clerk role. Customers use only Feature 17 routes. Fields not listed as input are rejected, including identity and role overrides. The server sets actor and timestamps.
+
+Every endpoint below uses the same error shape `{"message":"Human-readable explanation."}`. Invalid input, unknown barcode, insufficient stock, or invalid workflow state returns `400`. Missing/expired sign-in returns `401`. A role forbidden from the operation returns `403` before record lookup. An allowed role requesting a missing or out-of-scope record returns `404`. Concurrent edit/claim or a reused operation reference with a different request returns `409`. An unexpected server failure returns `500` with a general error and rolls back writes. Collections contain only permitted records, even when a caller supplies another warehouse/customer filter. A matching committed operation reference returns its original result, with no repeated writes.
+
+| Method | Endpoint | Allowed roles | Scope | Input or action | Success |
+|--------|----------|------|------|-----------------|---------|
+| `GET` | `/api/customer-orders` | Manager, office clerk | Assigned warehouse records only customer order records | customerId status filters | 200 · orders |
+| `GET` | `/api/customer-orders/{id}` | Manager, office clerk | Assigned warehouse records only customer order records | view quantities and totals | 200 · order |
+| `POST` | `/api/customer-orders` | Manager, office clerk | Assigned warehouse records only customer order records | customerId customerPoNumber lines | 201 · draft |
+| `PATCH` | `/api/customer-orders/{id}` | Manager, office clerk | Assigned warehouse records only customer order records | changed draft fields | 200 · draft |
+| `POST` | `/api/customer-orders/{id}/confirm` | Manager, office clerk | Assigned warehouse records only customer order records | check and reserve stock | 200 · order |
+| `POST` | `/api/customer-orders/{id}/cancel` | Manager, office clerk | Assigned warehouse records only customer order records | line IDs and units | 200 · order |
 
 Validation returns `400`. Missing sign-in returns `401` on protected routes. A role without the operation permission receives `403`. Missing or out-of-scope records return `404`.
 
@@ -177,13 +199,21 @@ Response: `{"id":15,"status":"draft","lines":[{"itemId":3,"requestedUnits":6,"re
 
 ## Screen Requirements
 
+Selection lists support search and status filtering, selecting a row, and opening its detail. Add opens an empty form. Save validates required fields and returns to the list; Cancel returns without saving. Deactivate retains history and checks references. Loading shows "Loading...", empty shows "No records to show.", and failed requests keep entered values with the API message. Actions are enabled only for the roles listed in the API table.
+
 ### View: Customer Orders
 
 - Route: `/customer-orders`
-- Fields or results: Customer, customer PO, SKU, units, price, reserved, unfilled, picked, shipped, cancelled.
-- Actions: **Save draft**, **Confirm order**, **Cancel units**.
-- Empty: "No records to show." Loading: "Loading..." Error: "Could not complete the request."
+- Fields: Customer, customer PO, SKU, units, price, reserved, unfilled, picked, shipped, cancelled, Store discount percent, Discounted unit price.
+- Actions: Save draft, Confirm order, Cancel units.
 - [Screen image](../docs/ui/customer-orders.png) · [Screen flow](../docs/ui/index.html#customer-orders)
+
+### View: Customer Orders Selection
+
+- Route: `/customer-orders-list`
+- Fields: Search, Status.
+- Actions: Select a row, Open, Add / start.
+- [Screen image](../docs/ui/customer-orders-list.png) · [Screen flow](../docs/ui/index.html#customer-orders-list)
 
 ## Definition of Done
 

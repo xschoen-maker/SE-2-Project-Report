@@ -4,13 +4,13 @@
 
 **Feature ID:** 16  
 **Branch pattern:** feature/16-equipment-and-maintenance  
-**Assignment branch:** design-draft\
-**Status:** Draft  
+**Assignment branch:** design-final  
+**Status:** Final design  
 **Created:** 2026-10-09  
 **Input:** Record equipment problems, maintenance work, and monthly repair spending.  
-**Depends on:** [Feature 1 - Worker Accounts and Access](feature-1-worker-accounts-and-access.md), [Feature 2 - Company and Warehouse Management](feature-2-company-and-warehouse-management.md)  
+**Depends on:** [Feature 1 - Worker Accounts and Access](feature-1-worker-accounts-and-access.md), [Feature 19 - Warehouse Management](feature-19-warehouse-management.md)  
 **Sources:** Interview: forklifts, damage, repair costs, maintenance and cleaning crew, and a 5,000-dollar monthly maintenance budget.  
-**Draft questions:** Confirm whether cleaning work is included and whether spending over the budget requires approval. The draft reports the overage without automatically blocking a repair.
+**Design basis:** Original requirements are retained except for the explicit final rules and linked feedback changes below.
 
 ## User Stories
 
@@ -53,6 +53,8 @@
 - **FR-008**: Budget reporting MUST show budget, spending, remaining amount, and overage when spending exceeds budget.
 - **FR-009**: This draft MUST NOT block repairs solely because of an overage until the approval policy is confirmed.
 - **FR-010**: Equipment and maintenance history MUST remain available after an asset is retired.
+
+- **FR-011:** Only managers assign maintenance workers or modify budgets and equipment master records. An assigned maintenance worker can update status, completion note, and costs on their own task. Staff can report a problem in their warehouse. No customer access is permitted.
 
 ## Assumptions
 
@@ -145,23 +147,35 @@
 * **When** the manager opens the month's spending summary
 * **Then** the summary shows spending of 5200 and an overage of 200
 
+### Scenario: Enforce Feature 16 role and record scope
+* **Given** each allowed and forbidden role from this feature's API table and two records in different warehouse/customer/assignment scopes
+* **When** each role opens the screen, invokes every listed action, and calls every listed API directly
+* **Then** permitted in-scope operations follow their success response, forbidden operations return 403, missing sign-in returns 401, and allowed roles requesting another scope receive 404 without a write
+* **And** the UI hides forbidden links and disables forbidden actions, and never shows fields outside the permitted response scope
+
 ## Data Ownership & Isolation
 
 Maintenance owns equipment, tasks, costs and budgets. Workers report problems, assigned maintenance staff update their tasks, and managers review costs and set budgets. The API checks scope before returning or changing records.
 
 ## API Requirements
 
-| Method | Endpoint | Auth | Input or action | Success |
-|--------|----------|------|-----------------|---------|
-| `GET` | `/api/equipment` | Yes | warehouseId filter | 200 · assets |
-| `POST` | `/api/equipment` | Yes | warehouseId identifier condition | 201 · asset |
-| `PATCH` | `/api/equipment/{id}` | Yes | condition active | 200 · asset |
-| `GET` | `/api/maintenance-tasks` | Yes | warehouseId status filters | 200 · tasks |
-| `POST` | `/api/maintenance-tasks` | Yes | equipmentId or locationId description | 201 · task |
-| `PATCH` | `/api/maintenance-tasks/{id}` | Yes | assigneeId status completionNote | 200 · task |
-| `POST` | `/api/maintenance-tasks/{id}/costs` | Yes | amount costDate | 201 · cost |
-| `GET` | `/api/maintenance-budgets` | Yes | warehouseId month filters | 200 · budget and spending |
-| `PUT` | `/api/maintenance-budgets/{warehouseId}/{month}` | Yes | amount | 200 · budget |
+On POST/PATCH equipment, require manager. On task PATCH, assignedWorkerId is manager-only. Non-manager reporters can submit description and target only.
+
+All listed roles require an active account. Manager access is across warehouses; all other staff roles are limited to workers.warehouseId. Purchasing clerk and dispatcher use the office clerk role. Customers use only Feature 17 routes. Fields not listed as input are rejected, including identity and role overrides. The server sets actor and timestamps.
+
+Every endpoint below uses the same error shape `{"message":"Human-readable explanation."}`. Invalid input, unknown barcode, insufficient stock, or invalid workflow state returns `400`. Missing/expired sign-in returns `401`. A role forbidden from the operation returns `403` before record lookup. An allowed role requesting a missing or out-of-scope record returns `404`. Concurrent edit/claim or a reused operation reference with a different request returns `409`. An unexpected server failure returns `500` with a general error and rolls back writes. Collections contain only permitted records, even when a caller supplies another warehouse/customer filter. A matching committed operation reference returns its original result, with no repeated writes.
+
+| Method | Endpoint | Allowed roles | Scope | Input or action | Success |
+|--------|----------|------|------|-----------------|---------|
+| `GET` | `/api/equipment` | Manager, maintenance worker, office clerk | Maintenance worker only own assigned tasks; manager assigns, all costs limited to warehouse | warehouseId filter | 200 · assets |
+| `POST` | `/api/equipment` | Manager | Maintenance worker only own assigned tasks; manager assigns, all costs limited to warehouse | warehouseId identifier condition | 201 · asset |
+| `PATCH` | `/api/equipment/{id}` | Manager | Maintenance worker only own assigned tasks; manager assigns, all costs limited to warehouse | condition active | 200 · asset |
+| `GET` | `/api/maintenance-tasks` | Manager, maintenance worker, office clerk | Maintenance worker only own assigned tasks; manager assigns, all costs limited to warehouse | warehouseId status filters | 200 · tasks |
+| `POST` | `/api/maintenance-tasks` | Manager, maintenance worker | Maintenance worker only own assigned tasks; manager assigns, all costs limited to warehouse | equipmentId or locationId description | 201 · task |
+| `PATCH` | `/api/maintenance-tasks/{id}` | Manager, maintenance worker | Maintenance worker only own assigned tasks; manager assigns, all costs limited to warehouse | assignedWorkerId status workNote | 200 · task |
+| `POST` | `/api/maintenance-tasks/{id}/costs` | Manager, maintenance worker | Maintenance worker only own assigned tasks; manager assigns, all costs limited to warehouse | amount costDate | 201 · cost |
+| `GET` | `/api/maintenance-budgets` | Manager | Assigned warehouse records only budget and costs | warehouseId month filters | 200 · budget and spending |
+| `PUT` | `/api/maintenance-budgets/{warehouseId}/{month}` | Manager | Assigned warehouse records only budget and costs | amount | 200 · budget |
 
 Validation returns `400`. Missing sign-in returns `401` on protected routes. A role without the operation permission receives `403`. Missing or out-of-scope records return `404`.
 
@@ -173,13 +187,21 @@ Response: `{"id":41,"equipmentId":6,"status":"open","description":"Lift does not
 
 ## Screen Requirements
 
+Selection lists support search and status filtering, selecting a row, and opening its detail. Add opens an empty form. Save validates required fields and returns to the list; Cancel returns without saving. Deactivate retains history and checks references. Loading shows "Loading...", empty shows "No records to show.", and failed requests keep entered values with the API message. Actions are enabled only for the roles listed in the API table.
+
 ### View: Maintenance
 
 - Route: `/maintenance`
-- Fields or results: Asset or location, problem, assignee, status, completion note, cost, date, monthly budget.
-- Actions: **Report problem**, **Update task**, **Record cost**, **Save budget**.
-- Empty: "No records to show." Loading: "Loading..." Error: "Could not complete the request."
+- Fields: Asset or location, problem, assignee, status, completion note, cost, date, monthly budget.
+- Actions: Report problem, Update task, Record cost, Save budget.
 - [Screen image](../docs/ui/maintenance.png) · [Screen flow](../docs/ui/index.html#maintenance)
+
+### View: Maintenance Selection
+
+- Route: `/maintenance-list`
+- Fields: Search, Status.
+- Actions: Select a row, Open, Add / start.
+- [Screen image](../docs/ui/maintenance-list.png) · [Screen flow](../docs/ui/index.html#maintenance-list)
 
 ## Definition of Done
 

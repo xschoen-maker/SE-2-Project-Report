@@ -1,6 +1,6 @@
 # ADR-0002: Check access on the server
 
-**Status:** Proposed
+**Status:** Accepted
 
 **Date:** 2026-11-11
 

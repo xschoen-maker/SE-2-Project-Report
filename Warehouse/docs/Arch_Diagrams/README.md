@@ -1,7 +1,15 @@
 # Warehouse C4 diagrams
 
-Open [warehouse-c4.drawio](warehouse-c4.drawio) in diagrams.net. It has three pages.
+Editable source is [warehouse-c4.drawio](warehouse-c4.drawio). These images show the same three source pages. The deployment view describes local development; deployed browser traffic uses HTTPS and the database is reached only by the API.
 
-- **Context** shows how staff, drivers and customers use the warehouse system.
-- **Container** shows the Vue app, Express API and MySQL database.
-- **Deployment** shows the local development setup and connection ports.
+## Context
+
+![Context](context.svg)
+
+## Container
+
+![Container](container.svg)
+
+## Deployment
+
+![Deployment](deployment.svg)

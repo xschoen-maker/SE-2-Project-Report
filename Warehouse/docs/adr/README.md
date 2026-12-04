@@ -1,87 +1,10 @@
-# Architecture Decision Records (ADRs)
+# Architecture decisions
 
-Durable **why** decisions for cross-cutting concerns that outlive any single feature spec.
-
-| Artifact | Question |
-|----------|----------|
-| [Constitution](../../.cursor/rules/constitution.mdc) | What are the non-negotiable laws? |
-| [Cursor rules](../../.cursor/rules/) | How must we implement (patterns)? |
-| **ADRs** (`docs/adr/`) | Why did we choose this approach? |
-| [Feature specs](../../features/) | What must the product do? |
-| [Quality attributes](../nfr/README.md) | What app-wide NFR / ility bars apply? |
-| [Reference](../../features/reference/) | What exists on `dev` now? |
-
-ADRs do **not** replace feature specs or Cursor rules.
-
-**Student guide:** [writing-adrs.md](./writing-adrs.md) — when to write an ADR, naming, section principles, and checklist.
-
----
-
-## When to write an ADR
-
-| Situation | Write an ADR? |
-|-----------|---------------|
-| New product behavior for one feature | No — use `features/feature-N-*.md` |
-| Ongoing coding pattern for the team | No — use `.cursor/rules/*.mdc` |
-| Significant stack or architecture choice | **Yes** |
-| Security or data-isolation model | **Yes** |
-
----
-
-## File naming
-
-```
-docs/adr/
-  README.md
-  NNNN-short-kebab-title.md
-```
-
-- **Number:** four digits, sequential (`0001`, `0002`, …). Never reuse a retired number.
-- **Status:** `Proposed` | `Accepted` | `Deprecated` | `Superseded by ADR-NNNN`
-
----
-
-## Template
-
-```markdown
-# ADR-NNNN: Short title
-
-**Status:** Proposed | Accepted | Deprecated | Superseded by [ADR-XXXX](XXXX-title.md)
-**Date:** YYYY-MM-DD
-**Deciders:** team / role names
-
-## Context
-
-What problem or constraint forced a decision?
-
-## Decision
-
-What we chose, in one or two sentences.
-
-## Consequences
-
-### Positive
-- …
-
-### Negative / tradeoffs
-- …
-
-## Alternatives considered
-
-| Option | Why not |
-|--------|---------|
-| … | … |
-
-## Related artifacts
-
-- Feature specs: …
-- Cursor rules: …
-```
-
----
-
-## Index
-
-| ADR | Title | Status |
-|-----|-------|--------|
-| — | *Add ADR-0001 when you make the first cross-cutting architecture choice* | — |
+- [0001-use-the-starter-stack](0001-use-the-starter-stack.md) — Accepted
+- [0002-check-access-on-the-server](0002-check-access-on-the-server.md) — Accepted
+- [0003-post-stock-changes-in-transactions](0003-post-stock-changes-in-transactions.md) — Accepted
+- [0004-client-server-architecture](0004-client-server-architecture.md) — Accepted
+- [0005-vue-and-vuetify-client](0005-vue-and-vuetify-client.md) — Accepted
+- [0006-node-and-express-server](0006-node-and-express-server.md) — Accepted
+- [0007-mysql-and-sequelize-persistence](0007-mysql-and-sequelize-persistence.md) — Accepted
+- [0008-secure-sessions-and-customer-privacy](0008-secure-sessions-and-customer-privacy.md) — Accepted

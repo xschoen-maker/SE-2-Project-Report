@@ -4,13 +4,13 @@
 
 **Feature ID:** 15  
 **Branch pattern:** feature/15-management-reporting  
-**Assignment branch:** design-draft\
-**Status:** Draft  
+**Assignment branch:** design-final  
+**Status:** Final design  
 **Created:** 2026-10-09  
 **Input:** Show stockouts, supplier shortages, delivery differences, and monthly shipment quantities.  
 **Depends on:** [Feature 1 - Worker Accounts and Access](feature-1-worker-accounts-and-access.md), [Feature 5 - Inventory Control](feature-5-inventory-control.md), [Feature 7 - Supplier Order Management](feature-7-supplier-order-management.md), [Feature 8 - Supplier Receiving](feature-8-supplier-receiving.md), [Feature 10 - Customer Order Management](feature-10-customer-order-management.md), [Feature 12 - Shipping Verification](feature-12-shipping-verification.md), [Feature 14 - Delivery Confirmation](feature-14-delivery-confirmation.md)  
 **Sources:** Presentation slide 5: out-of-stock items, suppliers that do not ship ordered products, deliveries that do not match shipments, monthly shipped quantities.  
-**Draft questions:** Confirm which timezone defines reporting dates and whether stockout means zero physical usable stock, zero available-to-order stock, or both. This draft shows them separately.
+**Design basis:** Original requirements are retained except for the explicit final rules and linked feedback changes below.
 
 ## User Stories
 
@@ -62,6 +62,8 @@
 - **FR-008**: Reports MUST show unit quantities and state when a value is shown as cases.
 - **FR-009**: Reports MUST be restricted to authorized managers and MUST not expose supplier cost to customers.
 - **FR-010**: Invalid date ranges MUST be rejected and empty results MUST show zero values or an empty result message.
+
+- **FR-011:** An order-book report MUST list active SKU, department, description, case size and customer selling price, filter by department, and offer a printable view. Customers MUST obtain only their own discounted order book through Feature 17. Manager reports MUST keep supplier costs private.
 
 ## Assumptions
 
@@ -129,15 +131,25 @@
 * **When** the manager runs the monthly report
 * **Then** no-shipment results are shown without invented quantities
 
+### Scenario: Enforce Feature 15 role and record scope
+* **Given** each allowed and forbidden role from this feature's API table and two records in different warehouse/customer/assignment scopes
+* **When** each role opens the screen, invokes every listed action, and calls every listed API directly
+* **Then** permitted in-scope operations follow their success response, forbidden operations return 403, missing sign-in returns 401, and allowed roles requesting another scope receive 404 without a write
+* **And** the UI hides forbidden links and disables forbidden actions, and never shows fields outside the permitted response scope
+
 ## Data Ownership & Isolation
 
 Reporting reads inventory history, purchasing, shipments and delivery outcomes. Managers can see results. The original features own the records. The API checks scope before returning or changing records.
 
 ## API Requirements
 
-| Method | Endpoint | Auth | Input or action | Success |
-|--------|----------|------|-----------------|---------|
-| `GET` | `/api/reports/{type}` | Yes | startDate endDate warehouseId itemId supplierId customerId filters as applicable | 200 · rows totals units |
+All listed roles require an active account. Manager access is across warehouses; all other staff roles are limited to workers.warehouseId. Purchasing clerk and dispatcher use the office clerk role. Customers use only Feature 17 routes. Fields not listed as input are rejected, including identity and role overrides. The server sets actor and timestamps.
+
+Every endpoint below uses the same error shape `{"message":"Human-readable explanation."}`. Invalid input, unknown barcode, insufficient stock, or invalid workflow state returns `400`. Missing/expired sign-in returns `401`. A role forbidden from the operation returns `403` before record lookup. An allowed role requesting a missing or out-of-scope record returns `404`. Concurrent edit/claim or a reused operation reference with a different request returns `409`. An unexpected server failure returns `500` with a general error and rolls back writes. Collections contain only permitted records, even when a caller supplies another warehouse/customer filter. A matching committed operation reference returns its original result, with no repeated writes.
+
+| Method | Endpoint | Allowed roles | Scope | Input or action | Success |
+|--------|----------|------|------|-----------------|---------|
+| `GET` | `/api/reports/{type}` | Manager | Assigned warehouse records only management aggregates | startDate endDate warehouseId itemId supplierId customerId filters as applicable | 200 · rows totals units |
 
 Validation returns `400`. Missing sign-in returns `401` on protected routes. A role without the operation permission receives `403`. Missing or out-of-scope records return `404`. Error example: `{"message":"Enter a valid date range."}`.
 
@@ -147,12 +159,13 @@ Response: `{"rows":[{"itemId":3,"departedUnits":6}],"total":6,"units":"individua
 
 ## Screen Requirements
 
+Selection lists support search and status filtering, selecting a row, and opening its detail. Add opens an empty form. Save validates required fields and returns to the list; Cancel returns without saving. Deactivate retains history and checks references. Loading shows "Loading...", empty shows "No records to show.", and failed requests keep entered values with the API message. Actions are enabled only for the roles listed in the API table.
+
 ### View: Management Reports
 
 - Route: `/management-reports`
-- Fields or results: Report type, date range, warehouse, SKU, supplier, customer.
-- Actions: **Run report**.
-- Empty: "No records to show." Loading: "Loading..." Error: "Could not complete the request."
+- Fields: Report type, date range, warehouse, SKU, supplier, customer.
+- Actions: Run report.
 - [Screen image](../docs/ui/management-reports.png) · [Screen flow](../docs/ui/index.html#management-reports)
 
 ## Definition of Done

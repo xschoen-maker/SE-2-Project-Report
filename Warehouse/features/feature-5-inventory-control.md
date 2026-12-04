@@ -4,13 +4,13 @@
 
 **Feature ID:** 5  
 **Branch pattern:** feature/5-inventory-control  
-**Assignment branch:** design-draft\
-**Status:** Draft  
+**Assignment branch:** design-final  
+**Status:** Final design  
 **Created:** 2026-10-09  
 **Input:** Keep accurate stock counts by item, warehouse location, and condition.  
-**Depends on:** [Feature 1 - Worker Accounts and Access](feature-1-worker-accounts-and-access.md), [Feature 2 - Company and Warehouse Management](feature-2-company-and-warehouse-management.md), [Feature 3 - Item Catalog Management](feature-3-item-catalog-management.md)  
+**Depends on:** [Feature 1 - Worker Accounts and Access](feature-1-worker-accounts-and-access.md), [Feature 19 - Warehouse Management](feature-19-warehouse-management.md), [Feature 3 - Item Catalog Management](feature-3-item-catalog-management.md)  
 **Sources:** Inventory.xlsx: Inv, Bin, Slot; interview: manual counts, human error, damage, and products stored wherever space is available.  
-**Draft questions:** Confirm whether inventory currently means individual units; this draft counts units and separates usable stock from damaged stock.
+**Design basis:** Original requirements are retained except for the explicit final rules and linked feedback changes below.
 
 ## User Stories
 
@@ -109,6 +109,8 @@
 | actorId | INTEGER FK | References userAccounts.id |
 | recordedAt | DATETIME | Required |
 
+stockBalances also has `version INTEGER`, incremented on every committed change. Feature 21 uses this version to detect stale counts.
+
 ## Gherkin AC
 
 ### US-5.1 - Find stock by location
@@ -144,18 +146,28 @@
 * **When** the clerk checks availability
 * **Then** available-to-order quantity is 2 and physical on-hand remains 10
 
+### Scenario: Enforce Feature 5 role and record scope
+* **Given** each allowed and forbidden role from this feature's API table and two records in different warehouse/customer/assignment scopes
+* **When** each role opens the screen, invokes every listed action, and calls every listed API directly
+* **Then** permitted in-scope operations follow their success response, forbidden operations return 403, missing sign-in returns 401, and allowed roles requesting another scope receive 404 without a write
+* **And** the UI hides forbidden links and disables forbidden actions, and never shows fields outside the permitted response scope
+
 ## Data Ownership & Isolation
 
 Inventory owns balances and stock movements. Feature 10 owns reservations. Receiving, put-away, picking and shipping request movements through the inventory service in their transaction. The API checks scope before returning or changing records.
 
 ## API Requirements
 
-| Method | Endpoint | Auth | Input or action | Success |
-|--------|----------|------|-----------------|---------|
-| `GET` | `/api/inventory` | Yes | warehouseId itemId locationId filters | 200 · balances and availability |
-| `GET` | `/api/inventory/movements` | Yes | warehouseId itemId filters | 200 · movements |
-| `POST` | `/api/inventory/corrections` | Yes | locationId itemId countedQuantity reason reference | 201 · movement |
-| `POST` | `/api/inventory/damage` | Yes | locationId itemId quantity reason reference | 201 · movement |
+All listed roles require an active account. Manager access is across warehouses; all other staff roles are limited to workers.warehouseId. Purchasing clerk and dispatcher use the office clerk role. Customers use only Feature 17 routes. Fields not listed as input are rejected, including identity and role overrides. The server sets actor and timestamps.
+
+Every endpoint below uses the same error shape `{"message":"Human-readable explanation."}`. Invalid input, unknown barcode, insufficient stock, or invalid workflow state returns `400`. Missing/expired sign-in returns `401`. A role forbidden from the operation returns `403` before record lookup. An allowed role requesting a missing or out-of-scope record returns `404`. Concurrent edit/claim or a reused operation reference with a different request returns `409`. An unexpected server failure returns `500` with a general error and rolls back writes. Collections contain only permitted records, even when a caller supplies another warehouse/customer filter. A matching committed operation reference returns its original result, with no repeated writes.
+
+| Method | Endpoint | Allowed roles | Scope | Input or action | Success |
+|--------|----------|------|------|-----------------|---------|
+| `GET` | `/api/inventory` | Manager, receiving worker, put-away worker, picker, shipping clerk, office clerk | Assigned warehouse records only | warehouseId itemId locationId filters | 200 · balances and availability |
+| `GET` | `/api/inventory/movements` | Manager, receiving worker, put-away worker, picker, shipping clerk, office clerk | Assigned warehouse records only | warehouseId itemId filters | 200 · movements |
+| `POST` | `/api/inventory/corrections` | Manager | Assigned warehouse records only | locationId itemId countedQuantity reason reference | 201 · movement |
+| `POST` | `/api/inventory/damage` | Manager, receiving worker, put-away worker, picker, shipping clerk, office clerk | Assigned warehouse records only | locationId itemId quantity reason reference | 201 · movement |
 
 Validation returns `400`. Missing sign-in returns `401` on protected routes. A role without the operation permission receives `403`. Missing or out-of-scope records return `404`. Error example: `{"message":"This adjustment would leave too little stock for reserved orders."}`.
 
@@ -167,12 +179,13 @@ Response: `{"id":14,"type":"correction","quantityBefore":30,"quantityAfter":28,"
 
 ## Screen Requirements
 
+Selection lists support search and status filtering, selecting a row, and opening its detail. Add opens an empty form. Save validates required fields and returns to the list; Cancel returns without saving. Deactivate retains history and checks references. Loading shows "Loading...", empty shows "No records to show.", and failed requests keep entered values with the API message. Actions are enabled only for the roles listed in the API table.
+
 ### View: Inventory
 
 - Route: `/inventory`
-- Fields or results: Warehouse, SKU, location, usable units, damaged units, reserved units, reason.
-- Actions: **Find stock**, **Save correction**, **Record damage**.
-- Empty: "No records to show." Loading: "Loading..." Error: "Could not complete the request."
+- Fields: Warehouse, SKU, location, usable units, damaged units, reserved units, reason.
+- Actions: Find stock, Save correction, Record damage.
 - [Screen image](../docs/ui/inventory.png) · [Screen flow](../docs/ui/index.html#inventory)
 
 ## Definition of Done

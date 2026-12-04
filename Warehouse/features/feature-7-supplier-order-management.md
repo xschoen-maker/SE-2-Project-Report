@@ -4,13 +4,13 @@
 
 **Feature ID:** 7  
 **Branch pattern:** feature/7-supplier-order-management  
-**Assignment branch:** design-draft\
-**Status:** Draft  
+**Assignment branch:** design-final  
+**Status:** Final design  
 **Created:** 2026-10-09  
 **Input:** Create and track purchase orders sent to suppliers.  
-**Depends on:** [Feature 1 - Worker Accounts and Access](feature-1-worker-accounts-and-access.md), [Feature 2 - Company and Warehouse Management](feature-2-company-and-warehouse-management.md), [Feature 3 - Item Catalog Management](feature-3-item-catalog-management.md), [Feature 4 - Supplier and Customer Management](feature-4-supplier-and-customer-management.md)  
+**Depends on:** [Feature 1 - Worker Accounts and Access](feature-1-worker-accounts-and-access.md), [Feature 19 - Warehouse Management](feature-19-warehouse-management.md), [Feature 3 - Item Catalog Management](feature-3-item-catalog-management.md), [Feature 4 - Supplier Management](feature-4-supplier-management.md)  
 **Sources:** Supplier_Order.docx: ordered by/from, customer number, PO number, dates, SKU, description, cases, price, totals, authorized by; interview: orders received and not received.  
-**Draft questions:** Confirm how purchase orders are sent: printed or exported form, fax service, email, or a supplier system. No automatic fax integration is assumed.
+**Design basis:** Original requirements are retained except for the explicit final rules and linked feedback changes below.
 
 ## User Stories
 
@@ -54,6 +54,8 @@
 - **FR-009**: Cancellation MUST affect only unreceived units and preserve receipt and order history.
 - **FR-010**: The order document MUST support the fields in Supplier_Order.docx; sending method remains a draft decision.
 
+- **FR-011:** On submit, the PO document MUST become printable. A clerk MUST record sentAt, sentById, and sentMethod after sending it by the existing supplier channel. A failed send MUST remain unsent and MUST NOT submit a second PO.
+
 ## Assumptions
 
 - The supplier document can be viewed after submission. Its sending method is open.
@@ -81,6 +83,8 @@
 | poNumber | STRING | Required; unique |
 | supplierId, warehouseId | INTEGER FK | References suppliers.id and warehouses.id |
 | orderDate | DATE | Required |
+| companyId | INTEGER FK | companies.id, same company as warehouse |
+| companyId | INTEGER FK | companies.id, same company as warehouse |
 | supplierCustomerNumber | STRING | Warehouse account number with this supplier |
 | status | ENUM | draft, submitted, partially received, completed, cancelled |
 | authorizedById | INTEGER FK | References userAccounts.id |
@@ -96,6 +100,13 @@
 | cases, caseSize | INTEGER | Positive saved values |
 | caseCost | DECIMAL(12,2) | Nonnegative saved purchase price |
 | orderedUnits, cancelledUnits | INTEGER | Saved ordered units and cancelled remainder |
+
+### purchaseOrderTransmission
+
+| Field | Type | Rules |
+|---|---|---|
+| purchaseOrderId | INTEGER PK FK | purchaseOrders.id |
+| sentAt, sentById, sentMethod | DATETIME, INTEGER FK, STRING | Time, account and fax/print/manual channel |
 
 ## Gherkin AC
 
@@ -125,20 +136,30 @@
 * **When** the authorized clerk cancels the remaining 24 units with a reason
 * **Then** outstanding on-order becomes zero and received stock is unchanged
 
+### Scenario: Enforce Feature 7 role and record scope
+* **Given** each allowed and forbidden role from this feature's API table and two records in different warehouse/customer/assignment scopes
+* **When** each role opens the screen, invokes every listed action, and calls every listed API directly
+* **Then** permitted in-scope operations follow their success response, forbidden operations return 403, missing sign-in returns 401, and allowed roles requesting another scope receive 404 without a write
+* **And** the UI hides forbidden links and disables forbidden actions, and never shows fields outside the permitted response scope
+
 ## Data Ownership & Isolation
 
 Purchasing owns purchase orders and lines. Receiving posts accepted units through purchasing. Replenishment reads outstanding quantities. The API checks scope before returning or changing records.
 
 ## API Requirements
 
-| Method | Endpoint | Auth | Input or action | Success |
-|--------|----------|------|-----------------|---------|
-| `GET` | `/api/purchase-orders` | Yes | warehouseId supplierId status filters | 200 · orders |
-| `GET` | `/api/purchase-orders/{id}` | Yes | view order and document | 200 · order |
-| `POST` | `/api/purchase-orders` | Yes | supplierId warehouseId companyId orderDate lines | 201 · draft |
-| `PATCH` | `/api/purchase-orders/{id}` | Yes | changed draft fields | 200 · draft |
-| `POST` | `/api/purchase-orders/{id}/submit` | Yes | validate and submit | 200 · order |
-| `POST` | `/api/purchase-orders/{id}/cancel` | Yes | line IDs and remaining units | 200 · order |
+All listed roles require an active account. Manager access is across warehouses; all other staff roles are limited to workers.warehouseId. Purchasing clerk and dispatcher use the office clerk role. Customers use only Feature 17 routes. Fields not listed as input are rejected, including identity and role overrides. The server sets actor and timestamps.
+
+Every endpoint below uses the same error shape `{"message":"Human-readable explanation."}`. Invalid input, unknown barcode, insufficient stock, or invalid workflow state returns `400`. Missing/expired sign-in returns `401`. A role forbidden from the operation returns `403` before record lookup. An allowed role requesting a missing or out-of-scope record returns `404`. Concurrent edit/claim or a reused operation reference with a different request returns `409`. An unexpected server failure returns `500` with a general error and rolls back writes. Collections contain only permitted records, even when a caller supplies another warehouse/customer filter. A matching committed operation reference returns its original result, with no repeated writes.
+
+| Method | Endpoint | Allowed roles | Scope | Input or action | Success |
+|--------|----------|------|------|-----------------|---------|
+| `GET` | `/api/purchase-orders` | Manager, office clerk | Assigned warehouse records only purchase orders and supplier cost | warehouseId supplierId status filters | 200 · orders |
+| `GET` | `/api/purchase-orders/{id}` | Manager, office clerk | Assigned warehouse records only purchase orders and supplier cost | view order and document | 200 · order |
+| `POST` | `/api/purchase-orders` | Manager, office clerk | Assigned warehouse records only purchase orders and supplier cost | supplierId warehouseId companyId orderDate lines | 201 · draft |
+| `PATCH` | `/api/purchase-orders/{id}` | Manager, office clerk | Assigned warehouse records only purchase orders and supplier cost | changed draft fields | 200 · draft |
+| `POST` | `/api/purchase-orders/{id}/submit` | Manager, office clerk | Assigned warehouse records only purchase orders and supplier cost | validate and submit | 200 · order |
+| `POST` | `/api/purchase-orders/{id}/cancel` | Manager, office clerk | Assigned warehouse records only purchase orders and supplier cost | line IDs and remaining units | 200 · order |
 
 Validation returns `400`. Missing sign-in returns `401` on protected routes. A role without the operation permission receives `403`. Missing or out-of-scope records return `404`. Error example: `{"message":"This order is below the supplier minimum."}`.
 
@@ -148,15 +169,27 @@ Request: `{"supplierId":2,"warehouseId":1,"companyId":1,"orderDate":"2026-11-11"
 
 Response: `{"id":7,"status":"draft","lines":[{"itemId":3,"cases":2,"caseSize":12,"caseCost":"14.40","orderedUnits":24,"lineTotal":"28.80"}]}`
 
+| Method | Endpoint | Allowed roles | Scope | Input or action | Success |
+|---|---|---|---|---|---|
+| POST | `/api/purchase-orders/{id}/sent` | Manager, office clerk | Assigned warehouse records only purchase orders and supplier cost | sentMethod | 200 saved sent time |
+
 ## Screen Requirements
+
+Selection lists support search and status filtering, selecting a row, and opening its detail. Add opens an empty form. Save validates required fields and returns to the list; Cancel returns without saving. Deactivate retains history and checks references. Loading shows "Loading...", empty shows "No records to show.", and failed requests keep entered values with the API message. Actions are enabled only for the roles listed in the API table.
 
 ### View: Purchase Orders
 
 - Route: `/purchase-orders`
-- Fields or results: PO number, supplier, warehouse, case quantity, saved case size, case cost, total, status.
-- Actions: **Save draft**, **Submit order**, **Cancel remaining units**, **View order document**.
-- Empty: "No records to show." Loading: "Loading..." Error: "Could not complete the request."
+- Fields: PO number, supplier, warehouse, case quantity, saved case size, case cost, total, status.
+- Actions: Save draft, Submit order, Cancel remaining units, View order document, Print order, Record sent.
 - [Screen image](../docs/ui/purchase-orders.png) · [Screen flow](../docs/ui/index.html#purchase-orders)
+
+### View: Purchase Orders Selection
+
+- Route: `/purchase-orders-list`
+- Fields: Search, Status.
+- Actions: Select a row, Open, Add / start.
+- [Screen image](../docs/ui/purchase-orders-list.png) · [Screen flow](../docs/ui/index.html#purchase-orders-list)
 
 ## Definition of Done
 

@@ -4,13 +4,13 @@
 
 **Feature ID:** 6  
 **Branch pattern:** feature/6-replenishment-planning  
-**Assignment branch:** design-draft\
-**Status:** Draft  
+**Assignment branch:** design-final  
+**Status:** Final design  
 **Created:** 2026-10-09  
 **Input:** Suggest whole-case purchases using minimum stock, maximum stock, and goods already on order.  
-**Depends on:** [Feature 3 - Item Catalog Management](feature-3-item-catalog-management.md), [Feature 4 - Supplier and Customer Management](feature-4-supplier-and-customer-management.md), [Feature 5 - Inventory Control](feature-5-inventory-control.md)  
+**Depends on:** [Feature 3 - Item Catalog Management](feature-3-item-catalog-management.md), [Feature 4 - Supplier Management](feature-4-supplier-management.md), [Feature 5 - Inventory Control](feature-5-inventory-control.md)  
 **Sources:** Interview: minimum, maximum, case rounding, and on-order stock; Inventory.xlsx column O formula IF(K< L,(M-K-N)/H,0).  
-**Draft questions:** Draft trigger follows the spreadsheet's on-hand-below-minimum test. Confirm whether the manager instead wants on-hand plus on-order to control the trigger, and whether reservations affect it.
+**Design basis:** Original requirements are retained except for the explicit final rules and linked feedback changes below.
 
 ## User Stories
 
@@ -52,7 +52,9 @@
 - **FR-007**: Case size MUST be positive; invalid or missing settings MUST show an error rather than produce an order.
 - **FR-008**: Suggestions MUST show on-hand, on-order, minimum, maximum, case size, cases, units, supplier, and estimated case cost.
 - **FR-009**: Case rounding MAY place projected stock above the maximum; the result MUST show that quantity.
-- **FR-010**: Suggestions MUST require clerk review and MUST NOT submit supplier orders automatically.
+- **FR-010**: Manual suggestions MUST require clerk review. Feature 18 owns manager-enabled automatic submission using these same calculations.
+
+- **FR-011:** Managers MUST be able to preview min/max from a selected complete history period. Average daily shipped units = departed units / calendar days in the period, including zero-sale days. Proposed minimum = ceiling(average * supplier lead days); maximum = ceiling(average * (lead days + review days)). Review days MUST be positive. Applying requires manager confirmation; a period without shipment history MUST preserve existing limits.
 
 ## Assumptions
 
@@ -133,34 +135,54 @@
 * **When** the clerk calculates replenishment
 * **Then** the suggestion is zero and never negative
 
+### Scenario: Preview history-based limits
+* **Given** 120 units shipped across 30 days, lead time 3 days and review interval 7 days
+* **When** the manager previews recalculation
+* **Then** minimum 12 and maximum 40 are proposed and saved settings remain unchanged until Apply
+
+### Scenario: Enforce Feature 6 role and record scope
+* **Given** each allowed and forbidden role from this feature's API table and two records in different warehouse/customer/assignment scopes
+* **When** each role opens the screen, invokes every listed action, and calls every listed API directly
+* **Then** permitted in-scope operations follow their success response, forbidden operations return 403, missing sign-in returns 401, and allowed roles requesting another scope receive 404 without a write
+* **And** the UI hides forbidden links and disables forbidden actions, and never shows fields outside the permitted response scope
+
 ## Data Ownership & Isolation
 
 Replenishment owns reorder settings and calculates suggestions from Features 4, 5 and 7. The clerk reviews suggestions before using Feature 7 to create a purchase order. The API checks scope before returning or changing records.
 
 ## API Requirements
 
-| Method | Endpoint | Auth | Input or action | Success |
-|--------|----------|------|-----------------|---------|
-| `GET` | `/api/replenishment/settings` | Yes | warehouseId filter | 200 · settings |
-| `PUT` | `/api/replenishment/settings/{warehouseId}/{itemId}` | Yes | minimum maximum | 200 · setting |
-| `GET` | `/api/replenishment/suggestions` | Yes | warehouseId supplierId filters | 200 · suggestions |
+All listed roles require an active account. Manager access is across warehouses; all other staff roles are limited to workers.warehouseId. Purchasing clerk and dispatcher use the office clerk role. Customers use only Feature 17 routes. Fields not listed as input are rejected, including identity and role overrides. The server sets actor and timestamps.
+
+Every endpoint below uses the same error shape `{"message":"Human-readable explanation."}`. Invalid input, unknown barcode, insufficient stock, or invalid workflow state returns `400`. Missing/expired sign-in returns `401`. A role forbidden from the operation returns `403` before record lookup. An allowed role requesting a missing or out-of-scope record returns `404`. Concurrent edit/claim or a reused operation reference with a different request returns `409`. An unexpected server failure returns `500` with a general error and rolls back writes. Collections contain only permitted records, even when a caller supplies another warehouse/customer filter. A matching committed operation reference returns its original result, with no repeated writes.
+
+| Method | Endpoint | Allowed roles | Scope | Input or action | Success |
+|--------|----------|------|------|-----------------|---------|
+| `GET` | `/api/replenishment/settings` | Manager, office clerk | Assigned warehouse records only and supplier cost | warehouseId filter | 200 · settings |
+| `PUT` | `/api/replenishment/settings/{warehouseId}/{itemId}` | Manager | Assigned warehouse records only and supplier cost | minimumUnits maximumUnits supplierItemId | 200 · setting |
+| `GET` | `/api/replenishment/suggestions` | Manager, office clerk | Assigned warehouse records only and supplier cost | warehouseId supplierId filters | 200 · suggestions |
 
 Validation returns `400`. Missing sign-in returns `401` on protected routes. A role without the operation permission receives `403`. Missing or out-of-scope records return `404`.
 
 Example for `PUT /api/replenishment/settings/{warehouseId}/{itemId}`.
 
-Request: `{"minimum":12,"maximum":48}`
+Request: `{"minimumUnits":12,"maximumUnits":48}`
 
-Response: `{"warehouseId":1,"itemId":3,"minimum":12,"maximum":48}`
+Response: `{"warehouseId":1,"itemId":3,"minimumUnits":12,"maximumUnits":48}`
+
+| Method | Endpoint | Allowed roles | Scope | Input or action | Success |
+|---|---|---|---|---|---|
+| POST | `/api/replenishment/recalculate` | Manager | Assigned warehouse records only and supplier cost | warehouseId startDate endDate reviewDays apply=false or true | 200 preview or saved limits |
 
 ## Screen Requirements
+
+Selection lists support search and status filtering, selecting a row, and opening its detail. Add opens an empty form. Save validates required fields and returns to the list; Cancel returns without saving. Deactivate retains history and checks references. Loading shows "Loading...", empty shows "No records to show.", and failed requests keep entered values with the API message. Actions are enabled only for the roles listed in the API table.
 
 ### View: Replenishment
 
 - Route: `/replenishment`
-- Fields or results: Warehouse, supplier, SKU, minimum, maximum, on-hand, on-order, suggested cases, estimated cost.
-- Actions: **Save settings**, **Review suggestions**, **Open purchase orders**.
-- Empty: "No records to show." Loading: "Loading..." Error: "Could not complete the request."
+- Fields: Warehouse, supplier, SKU, minimum, maximum, on-hand, on-order, suggested cases, estimated cost, History start, History end, Review days.
+- Actions: Save settings, Review suggestions, Preview recalculation, Apply limits.
 - [Screen image](../docs/ui/replenishment.png) · [Screen flow](../docs/ui/index.html#replenishment)
 
 ## Definition of Done
@@ -171,4 +193,4 @@ Response: `{"warehouseId":1,"itemId":3,"minimum":12,"maximum":48}`
 
 ## Out of Scope
 
-- Automatic purchase order submission.
+- Automatic submission is specified separately in [Feature 18](feature-18-automatic-supplier-ordering.md).
