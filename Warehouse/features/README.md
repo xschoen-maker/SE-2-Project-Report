@@ -1,0 +1,25 @@
+# Warehouse feature specifications
+
+Final design based on the reviewed design draft.
+
+- [feature-1-worker-accounts-and-access](feature-1-worker-accounts-and-access.md)
+- [feature-2-company-management](feature-2-company-management.md)
+- [feature-3-item-catalog-management](feature-3-item-catalog-management.md)
+- [feature-4-supplier-management](feature-4-supplier-management.md)
+- [feature-5-inventory-control](feature-5-inventory-control.md)
+- [feature-6-replenishment-planning](feature-6-replenishment-planning.md)
+- [feature-7-supplier-order-management](feature-7-supplier-order-management.md)
+- [feature-8-supplier-receiving](feature-8-supplier-receiving.md)
+- [feature-9-stock-put-away](feature-9-stock-put-away.md)
+- [feature-10-customer-order-management](feature-10-customer-order-management.md)
+- [feature-11-order-picking](feature-11-order-picking.md)
+- [feature-12-shipping-verification](feature-12-shipping-verification.md)
+- [feature-13-route-and-dispatch-planning](feature-13-route-and-dispatch-planning.md)
+- [feature-14-delivery-confirmation](feature-14-delivery-confirmation.md)
+- [feature-15-management-reporting](feature-15-management-reporting.md)
+- [feature-16-equipment-and-maintenance](feature-16-equipment-and-maintenance.md)
+- [feature-17-online-customer-ordering](feature-17-online-customer-ordering.md)
+- [feature-18-automatic-supplier-ordering](feature-18-automatic-supplier-ordering.md)
+- [feature-19-warehouse-management](feature-19-warehouse-management.md)
+- [feature-20-customer-management](feature-20-customer-management.md)
+- [feature-21-inventory-counting](feature-21-inventory-counting.md)
